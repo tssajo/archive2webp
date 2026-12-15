@@ -1,3 +1,39 @@
+# archive2webp
+
+Converts a JPEG to WebP and searches for the lowest WebP quality that still reaches a target SSIM (luma). It started as a fork of jpeg-archive's `jpeg-recompress`.
+
+**Status: experimental, superseded.** At strict targets (SSIM 0.999) a mozjpeg-optimized JPEG is usually smaller than the matching lossy WebP. WebP only wins at lower quality targets. Better tools exist:
+[jpeg-recompress](https://github.com/ImageProcessing-ElectronicPublications/jpeg-recompress) (its `webp-compress` does the same and more) and a Rust tool with a perceptual metric (ssimulacra2).
+
+## Usage
+
+```
+archive2webp [options] input.jpg output.webp
+  -q, --quality low|medium|high|veryhigh   target preset [medium]
+  -t, --target N                           explicit target (SSIM 0.999 is the medium preset)
+  -m, --method ssim|ms-ssim|smallfry|mpe   comparison metric [ssim]
+  -f, --force                              write the output even if it is larger than the input
+```
+
+The output is the smallest encoding that reaches the target. If none reaches it, the closest one is written and a warning is printed.
+
+## Build
+
+Libraries are shared, not bundled. Install or check out:
+
+* [libiqa](https://github.com/ImageProcessing-ElectronicPublications/libiqa) (SSIM metrics)
+* [libsmallfry](https://github.com/ImageProcessing-ElectronicPublications/libsmallfry)
+* [libwebp](https://github.com/webmproject/libwebp) (with libsharpyuv)
+* [mozjpeg](https://github.com/mozilla/mozjpeg)
+
+Linux/macOS: `make install` the libraries above, then `make` here (set `MOZJPEG_PREFIX` if mozjpeg is not in the default place).
+
+Windows: check out the four libraries as sibling folders of this one and build them (mozjpeg to `WIN32\`, libwebp static to `output\release-static\x64\`). Then run `compile-on-windows.cmd` from this folder.
+
+---
+
+Below is the original README of jpeg-archive, kept for reference. `jpeg-recompress` and the other tools it describes are no longer built from this repository.
+
 JPEG Archive [![Build Status](http://img.shields.io/travis/danielgtaylor/jpeg-archive.svg?style=flat)](https://travis-ci.org/danielgtaylor/jpeg-archive) [![Build status](https://ci.appveyor.com/api/projects/status/1p7hrrq380xuqlyh?svg=true)](https://ci.appveyor.com/project/danielgtaylor/jpeg-archive) [![Version](http://img.shields.io/badge/version-2.2.0-blue.svg?style=flat)](https://github.com/danielgtaylor/jpeg-archive/releases) [![License](http://img.shields.io/badge/license-MIT-red.svg?style=flat)](http://dgt.mit-license.org/)
 ============
 Utilities for archiving photos for saving to long term storage or serving over the web. The goals are:

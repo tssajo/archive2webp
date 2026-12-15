@@ -12,13 +12,16 @@
 #include <string.h>
 #include <float.h>
 #include <limits.h>
+#include <math.h>
 
-#include "../libwebp/src/webp/encode.h"
-#include "../libwebp/src/webp/encode.h"
+#include <webp/decode.h>
+#include <webp/encode.h>
+
+// Shared libs: libiqa and libsmallfry.
+#include <iqa.h>
+#include <smallfry.h>
 
 #include "src/edit.h"
-#include "src/iqa/include/iqa.h"
-#include "src/smallfry.h"
 #include "src/util.h"
 
 #ifdef _WIN32
@@ -63,7 +66,7 @@ int preset = MEDIUM;
 
 // Min/max image quality
 int qMin = 1;
-int qMax = 99;
+int qMax = 100;
 
 // Defish the image?
 float defishStrength = 0.0;
@@ -74,6 +77,9 @@ enum filetype inputFiletype = FILETYPE_AUTO;
 
 // Quiet mode (less output)
 int quiet = 0;
+
+// Write the output even if it is larger than the input
+int force = 0;
 
 static enum QUALITY_PRESET parseQuality(const char *s) {
     if (!strcmp("low", s))
@@ -209,21 +215,22 @@ void usage(void) {
     printf("options:\n\n");
     printf("  -V, --version                output program version\n");
     printf("  -h, --help                   output program help\n");
-    printf("  -t, --target [arg]           set target quality [0.9999]\n");
+    printf("  -t, --target [arg]           set target quality [from preset]\n");
     printf("  -q, --quality [arg]          set a quality preset: low, medium, high, veryhigh [medium]\n");
     printf("  -n, --min [arg]              minimum image quality [1]\n");
-    printf("  -x, --max [arg]              maximum image quality [99]\n");
+    printf("  -x, --max [arg]              maximum image quality [100]\n");
     printf("  -l, --loops [arg]            set the number of runs to attempt [8]\n");
     printf("  -m, --method [arg]           set comparison method to one of 'mpe', 'ssim', 'ms-ssim', 'smallfry' [ssim]\n");
     printf("  -d, --defish [arg]           set defish strength [0.0]\n");
     printf("  -z, --zoom [arg]             set defish zoom [1.0]\n");
     printf("  -r, --ppm                    parse input as PPM\n");
     printf("  -T, --input-filetype [arg]   set input file type to one of 'auto', 'jpeg', 'ppm' [auto]\n");
+    printf("  -f, --force                  write the output even if it is larger than the input\n");
     printf("  -Q, --quiet                  only print out errors\n");
 }
 
 int main (int argc, char **argv) {
-    const char *optstring = "Vht:q:n:x:l:m:d:z:r:T:Q";
+    const char *optstring = "Vht:q:n:x:l:m:d:z:rT:fQ";
     static const struct option opts[] = {
         { "version", no_argument, 0, 'V' },
         { "help", no_argument, 0, 'h' },
@@ -237,6 +244,7 @@ int main (int argc, char **argv) {
         { "zoom", required_argument, 0, 'z' },
         { "ppm", no_argument, 0, 'r' },
         { "input-filetype", required_argument, 0, 'T' },
+        { "force", no_argument, 0, 'f' },
         { "quiet", no_argument, 0, 'Q' },
         { 0, 0, 0, 0 }
     };
@@ -286,6 +294,9 @@ int main (int argc, char **argv) {
             }
             inputFiletype = parseInputFiletype(optarg);
             break;
+        case 'f':
+            force = 1;
+            break;
         case 'Q':
             quiet = 1;
             break;
@@ -314,9 +325,15 @@ int main (int argc, char **argv) {
     }
 
     WebPConfig config;
-    // if (!WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, 50)) {
     if (!WebPConfigPreset(&config, WEBP_PRESET_PHOTO, 50)) {
         error("could not initialize WebP configuration");
+        return 1;
+    }
+    // Slowest, smallest encoding. Sharp YUV keeps chroma detail.
+    config.method = 6;
+    config.use_sharp_yuv = 1;
+    if (!WebPValidateConfig(&config)) {
+        error("invalid WebP configuration");
         return 1;
     }
     WebPPicture pic;
@@ -328,6 +345,8 @@ int main (int argc, char **argv) {
     WebPMemoryWriterInit(&wrt);
     pic.writer = WebPMemoryWrite;
     pic.custom_ptr = (void*)&wrt;
+    // ARGB input is required for sharp YUV conversion.
+    pic.use_argb = 1;
 
     unsigned char *buf;
     long bufSize = 0;
@@ -339,6 +358,9 @@ int main (int argc, char **argv) {
     long compressedGraySize = 0;
     unsigned char *tmpImage;
     uint8_t *decodedImage = NULL;
+    // Best encoding so far: the smallest one that meets the target.
+    uint8_t *bestBuf = NULL;
+    size_t bestSize = 0;
     int width, height;
     FILE *file;
     char *inputPath = argv[optind];
@@ -409,14 +431,12 @@ int main (int argc, char **argv) {
     float newDiff;
     float bestDiff = FLT_MAX;
     int bestQuality = INT_MIN;
+    float bestMetric = 0;
+    int bestPassed = 0;
     int quality;
     int min = qMin, max = qMax;
     for (int attempt = attempts - 1; attempt >= 0; --attempt) {
         quality = (min + max) / 2;
-
-        // We were already at this quality level? If yes then let's make this the final run
-        if (quality == bestQuality)
-            attempt = 0;
 
         // Terminate early once bisection interval is a singleton.
         if (min == max)
@@ -473,7 +493,7 @@ int main (int argc, char **argv) {
                 metric = iqa_ms_ssim(originalGray, compressedGray, width, height, width, 0);
                 break;
             case SMALLFRY:
-                metric = smallfry_metric(originalGray, compressedGray, width, height);
+                metric = metric_smallfry(originalGray, compressedGray, width, height);
                 break;
             case MPE:
                 metric = meanPixelError(originalGray, compressedGray, width, height, 1);
@@ -487,16 +507,33 @@ int main (int argc, char **argv) {
         free(compressedGray);
 
         newDiff = fabs(target - metric);
-        if (newDiff < bestDiff) {
+        int passed = (method == MPE) ? (metric <= target) : (metric >= target);
+
+        // Keep the smallest encoding that meets the target. If none does yet, the closest one.
+        if ((passed && (!bestPassed || wrt.size < bestSize)) ||
+            (!passed && !bestPassed && newDiff < bestDiff)) {
+            uint8_t *copy = malloc(wrt.size);
+            if (copy == NULL) {
+                error("out of memory");
+
+                WebPMemoryWriterClear(&wrt);
+                WebPPictureFree(&pic);
+                free(originalGray);
+                free(bestBuf);
+
+                return 1;
+            }
+            memcpy(copy, wrt.mem, wrt.size);
+            free(bestBuf);
+            bestBuf = copy;
+            bestSize = wrt.size;
             bestDiff = newDiff;
             bestQuality = quality;
+            bestMetric = metric;
+            bestPassed = passed;
         }
 
-        if (attempt) {
-            info("%s at q=%u (%02u - %u): %f (target: %f diff: %f) size: %u\n", methodName[method], quality, min, max, metric, target, newDiff, wrt.size);
-        } else {
-            info("Final optimized %s at q=%u: %f (target: %f diff: %f) size: %u\n", methodName[method], quality, metric, target, newDiff, wrt.size);
-        }
+        info("%s at q=%u (%02u - %u): %f (target: %f diff: %f) size: %u\n", methodName[method], quality, min, max, metric, target, newDiff, (unsigned)wrt.size);
 
         if (metric < target) {
 
@@ -529,26 +566,40 @@ int main (int argc, char **argv) {
 
     WebPPictureFree(&pic);
     free(originalGray);
+    WebPMemoryWriterClear(&wrt);
+
+    if (bestBuf == NULL) {
+        error("no WebP image was produced");
+        return 1;
+    }
+    info("Final optimized %s at q=%u: %f (target: %f)%s size: %u\n", methodName[method], bestQuality, bestMetric, target, bestPassed ? "" : " TARGET NOT REACHED", (unsigned)bestSize);
 
     // Calculate and show savings, if any
-    int percent = wrt.size * 100 / bufSize;
-    unsigned long saved = (bufSize > wrt.size) ? bufSize - wrt.size : 0;
+    int percent = (int)((unsigned long long)bestSize * 100 / bufSize);
+    unsigned long saved = (bufSize > (long)bestSize) ? bufSize - (long)bestSize : 0;
     info("New size is %i%% of original (saved %lu kb)\n", percent, saved / 1024);
+
+    // A larger WebP than the source JPEG is useless, unless forced.
+    if ((long)bestSize >= bufSize && !force) {
+        error("output file would be larger than input, not written (use -f to force)");
+        free(bestBuf);
+        return 1;
+    }
 
     // Open output file for writing
     file = openOutput(outputPath);
     if (file == NULL) {
         error("could not open output file: %s", outputPath);
 
-        WebPMemoryWriterClear(&wrt);
+        free(bestBuf);
 
         return 1;
     }
 
     /* Write image data. */
-    int wSize = fwrite(wrt.mem, wrt.size, 1, file);
+    int wSize = fwrite(bestBuf, bestSize, 1, file);
 
-    WebPMemoryWriterClear(&wrt);
+    free(bestBuf);
 
     if (wSize != 1) {
         fclose(file);

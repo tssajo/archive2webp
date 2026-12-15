@@ -12,10 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <float.h>
+#include <math.h>
 
 #include "src/edit.h"
-#include "src/iqa/include/iqa.h"
-#include "src/smallfry.h"
+#include <iqa.h>
+#include <smallfry.h>
 #include "src/util.h"
 
 #ifdef _WIN32
@@ -524,7 +525,7 @@ int main (int argc, char **argv) {
                 metric = iqa_ms_ssim(originalGray, compressedGray, width, height, width, 0);
                 break;
             case SMALLFRY:
-                metric = smallfry_metric(originalGray, compressedGray, width, height);
+                metric = metric_smallfry(originalGray, compressedGray, width, height);
                 break;
             case MPE:
                 metric = meanPixelError(originalGray, compressedGray, width, height, 1);

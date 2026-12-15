@@ -1,7 +1,8 @@
+# Builds archive2webp against the shared libs
+# libiqa, libsmallfry, libwebp and mozjpeg (see README.md).
 CC ?= gcc
 CFLAGS += -std=c99 -Wall -O3
 LDFLAGS += -lm
-MAKE ?= make
 PREFIX ?= /usr/local
 
 UNAME_S := $(shell uname -s)
@@ -26,42 +27,26 @@ else ifeq ($(UNAME_S),FreeBSD)
 	LIBJPEG = $(PREFIX)/lib/mozjpeg/libjpeg.so
 	CFLAGS += -I$(PREFIX)/include/mozjpeg
 else
-	# Windows
+	# Other: sibling mozjpeg checkout
 	LIBJPEG = ../mozjpeg/libjpeg.a
 	CFLAGS += -I../mozjpeg
 endif
 
-LIBIQA=src/iqa/build/release/libiqa.a
+LIBS = -liqa -lsmallfry
 
-all: jpeg-recompress jpeg-compare jpeg-hash
+all: archive2webp
 
-$(LIBIQA):
-	cd src/iqa; RELEASE=1 $(MAKE)
-
-jpeg-recompress: jpeg-recompress.c src/util.o src/edit.o src/smallfry.o $(LIBIQA)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBJPEG) $(LDFLAGS)
-
-jpeg-compare: jpeg-compare.c src/util.o src/hash.o src/edit.o src/smallfry.o $(LIBIQA)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBJPEG) $(LDFLAGS)
-
-jpeg-hash: jpeg-hash.c src/util.o src/hash.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBJPEG) $(LDFLAGS)
+archive2webp: archive2webp.c src/util.o src/edit.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBJPEG) -lwebp -lsharpyuv $(LIBS) $(LDFLAGS)
 
 %.o: %.c %.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-test: test/test.c src/util.o src/edit.o src/hash.o
-	$(CC) $(CFLAGS) -o test/$@ $^ $(LIBJPEG) $(LDFLAGS)
-	./test/$@
-
 install: all
 	mkdir -p $(PREFIX)/bin
-	cp jpeg-archive $(PREFIX)/bin/
-	cp jpeg-recompress $(PREFIX)/bin/
-	cp jpeg-compare $(PREFIX)/bin/
-	cp jpeg-hash $(PREFIX)/bin/
+	cp archive2webp $(PREFIX)/bin/
 
 clean:
-	rm -rf jpeg-recompress jpeg-compare jpeg-hash test/test src/*.o src/iqa/build
+	$(RM) archive2webp src/*.o
 
-.PHONY: test install clean
+.PHONY: install clean
