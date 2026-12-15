@@ -66,7 +66,7 @@ nmake /NOLOGO /f Makefile.vc CFG=release-static RTLIBCFG=static OBJDIR=output
 cd ..
 
 git clone https://github.com/tssajo/archive2webp.git
-cd archive2webp && compile-on-windows.cmd
+cd archive2webp && .\compile-on-windows.cmd
 ```
 
 libiqa and libsmallfry are compiled straight from their sources, so they need no separate build.
