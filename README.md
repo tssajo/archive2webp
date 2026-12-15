@@ -3,7 +3,9 @@
 Converts a JPEG to WebP and searches for the lowest WebP quality that still reaches a target SSIM (luma). It started as a fork of jpeg-archive's `jpeg-recompress`.
 
 **Status: experimental, superseded.** At strict targets (SSIM 0.999) a mozjpeg-optimized JPEG is usually smaller than the matching lossy WebP. WebP only wins at lower quality targets. Better tools exist:
-[jpeg-recompress](https://github.com/ImageProcessing-ElectronicPublications/jpeg-recompress) (its `webp-compress` does the same and more) and a Rust tool with a perceptual metric (ssimulacra2).
+[jpeg-recompress](https://github.com/ImageProcessing-ElectronicPublications/jpeg-recompress) (its `webp-compress` is a similar tool with a blended metric on a unified scale) and a Rust tool with a perceptual metric (ssimulacra2).
+
+Measured on 8 recipe photos at SSIM 0.999: the WebP was 0.99x to 1.84x the size of the smallest mozjpeg JPEG with the same SSIM (larger on 7 of 8). At SSIM 0.99 the results were mixed (0.65x to 1.31x).
 
 ## Usage
 
