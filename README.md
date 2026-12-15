@@ -19,16 +19,57 @@ The output is the smallest encoding that reaches the target. If none reaches it,
 
 ## Build
 
-Libraries are shared, not bundled. Install or check out:
+Libraries are shared, not bundled:
 
 * [libiqa](https://github.com/ImageProcessing-ElectronicPublications/libiqa) (SSIM metrics)
 * [libsmallfry](https://github.com/ImageProcessing-ElectronicPublications/libsmallfry)
 * [libwebp](https://github.com/webmproject/libwebp) (with libsharpyuv)
-* [mozjpeg](https://github.com/mozilla/mozjpeg)
+* [mozjpeg](https://github.com/mozilla/mozjpeg) (static `libjpeg.a`; only the static build is needed)
 
-Linux/macOS: `make install` the libraries above, then `make` here (set `MOZJPEG_PREFIX` if mozjpeg is not in the default place).
+### Linux
 
-Windows: check out the four libraries as sibling folders of this one and build them (mozjpeg to `WIN32\`, libwebp static to `output\release-static\x64\`). Then run `compile-on-windows.cmd` from this folder.
+Needs gcc, make, git, cmake, nasm and the libwebp development package (Debian/Ubuntu: `apt install build-essential git cmake nasm libwebp-dev`). Run as root, or prefix the install steps with `sudo`.
+
+```sh
+git clone https://github.com/mozilla/mozjpeg.git && cd mozjpeg
+cmake -B build -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DCMAKE_INSTALL_PREFIX=/opt/mozjpeg
+cmake --build build && cmake --install build && cd ..
+
+git clone https://github.com/ImageProcessing-ElectronicPublications/libiqa.git
+(cd libiqa && make && make install)
+git clone https://github.com/ImageProcessing-ElectronicPublications/libsmallfry.git
+(cd libsmallfry && make && make install)
+ldconfig
+
+git clone https://github.com/tssajo/archive2webp.git && cd archive2webp && make
+```
+
+`make` expects mozjpeg in `/opt/mozjpeg` (override with `MOZJPEG_PREFIX=...`). If you installed the other libraries to a custom prefix, pass it through the environment, not as a `make` argument (that would override the Makefile flags): `CFLAGS=-I/prefix/include LDFLAGS=-L/prefix/lib make`.
+
+### Windows
+
+Needs Visual Studio 2022 with the C++ tools (the path in `compile-on-windows.cmd` is the Enterprise edition; edit it for another edition) and git. Use an x64 Native Tools prompt. Check out the libraries as **sibling folders** of this repository, so that `..\mozjpeg` and the others exist:
+
+```bat
+git clone https://github.com/ImageProcessing-ElectronicPublications/libiqa.git
+git clone https://github.com/ImageProcessing-ElectronicPublications/libsmallfry.git
+
+git clone https://github.com/mozilla/mozjpeg.git
+cd mozjpeg && mkdir build WIN32 && cd build
+cmake -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPNG_SUPPORTED=OFF -DEXECUTABLE_OUTPUT_PATH=%CD%\..\WIN32 -DLIBRARY_OUTPUT_PATH=%CD%\..\WIN32 ..
+nmake /NOLOGO
+cd ..\..
+
+git clone https://github.com/webmproject/libwebp.git
+cd libwebp && mkdir output
+nmake /NOLOGO /f Makefile.vc CFG=release-static RTLIBCFG=static OBJDIR=output
+cd ..
+
+git clone https://github.com/tssajo/archive2webp.git
+cd archive2webp && compile-on-windows.cmd
+```
+
+libiqa and libsmallfry are compiled straight from their sources, so they need no separate build.
 
 ---
 
